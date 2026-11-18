@@ -1,0 +1,25 @@
+sow-modloader plugin exception
+
+Copyright (C) 2026 sow-modloader contributors
+
+sow-modloader is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, version 3 (see LICENSE), with the following additional
+permission.
+
+Additional permission under GNU GPL version 3 section 7
+
+As a special exception, the copyright holders of sow-modloader give you
+permission to create, use and distribute plugins that interact with
+sow-modloader only through the interface declared in
+include/sml/plugin_api.h, under terms of your choice, without those plugins
+being subject to the GNU General Public License.
+
+This permission applies to a plugin only if it is a separate dynamic library
+loaded by sow-modloader at runtime and contains no part of sow-modloader
+other than include/sml/plugin_api.h, which such plugins may include and
+redistribute.
+
+If you modify sow-modloader, you may extend this exception to your version,
+but you are not obliged to do so. If you do not wish to do so, delete this
+exception statement from your version.

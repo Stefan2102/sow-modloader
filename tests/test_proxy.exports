@@ -1,0 +1,9 @@
+# Test proxy forwarding to ucrtbase.dll. The real exports cover floating
+# point arguments (xmm0-xmm2) and four integer arguments (rcx, rdx, r8, r9),
+# which the first-call resolver must pass through unchanged.
+pow
+fma
+qsort
+# Not provided by ucrtbase.dll: calls return the configured value.
+SmlTestMissingWithValue = 0x80004001
+SmlTestMissingDefault
