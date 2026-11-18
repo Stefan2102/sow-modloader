@@ -46,6 +46,10 @@ void test_file_output() {
         logger.write(sml::log::Level::Debug, "loader", "hidden");
         logger.write(sml::log::Level::Info, "loader", "visible");
         write_formatted(logger, "value=%d name=%s", 42, "abc");
+        // Lines reach the file while it is still open, without close or flush.
+        const std::string live = read_file(path);
+        SML_CHECK(live.find("[INFO ] [loader] visible") != std::string::npos);
+        SML_CHECK(live.find("[plugin] value=42 name=abc") != std::string::npos);
         logger.close();
     }
 

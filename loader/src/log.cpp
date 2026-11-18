@@ -106,10 +106,10 @@ void Logger::write(Level level, std::string_view tag, std::string_view message) 
     OutputDebugStringA(line.c_str());
     if (file_ != nullptr) {
         std::fwrite(line.data(), 1, line.size(), file_);
-        // Errors are flushed at once so they survive a crash right after.
-        if (level >= Level::Warn) {
-            std::fflush(file_);
-        }
+        // Every line is flushed so the log can be followed live (plugins log
+        // from worker threads that may stay quiet for minutes) and so the
+        // last lines survive a crash. Log volume is low enough for this.
+        std::fflush(file_);
     }
 }
 
