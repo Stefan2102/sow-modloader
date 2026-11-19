@@ -215,8 +215,7 @@ struct SmlHost {
 
     /* Settings stored in mods/<PluginName>/<PluginName>.ini.
      * config_get returns SML_NOT_FOUND for a missing key.
-     * config_set writes the file immediately. A settings.ini from an older
-     * loader is migrated to the new name on first access. */
+     * config_set writes the file immediately. */
     SmlStatus (*config_get)(const SmlHost* host, const char* section, const char* key,
                             char* buffer, size_t capacity, size_t* out_length);
     SmlStatus (*config_set)(const SmlHost* host, const char* section, const char* key,

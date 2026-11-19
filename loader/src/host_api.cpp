@@ -76,22 +76,10 @@ std::filesystem::path settings_path(const PluginServices& services) {
 }
 
 // Loads <PluginName>.ini on first use. Caller holds services.config_mutex.
-// A settings.ini from an earlier loader version is migrated once.
 Ini& config_of(PluginServices& services) {
     if (!services.config) {
         services.config.emplace();
-        const std::filesystem::path path = settings_path(services);
-        if (!services.config->load(path)) {
-            const std::filesystem::path legacy = services.data_dir / L"settings.ini";
-            if (services.config->load(legacy)) {
-                if (services.config->save(path)) {
-                    std::error_code ec;
-                    std::filesystem::remove(legacy, ec);
-                    log::info("Migrated {} to {}", to_utf8(legacy.native()),
-                              to_utf8(path.native()));
-                }
-            }
-        }
+        services.config->load(settings_path(services));
     }
     return *services.config;
 }

@@ -97,8 +97,7 @@ plugin and everything it writes stay together, and removing a plugin means
 deleting one folder. Its settings file is named after the plugin:
 `mods/<PluginName>/<PluginName>.ini`. A plugin placed directly in `mods/` as a
 single DLL still loads and gets the same data folder, but the folder layout
-keeps things tidy. An older `settings.ini` is migrated to the new name on
-first access.
+keeps things tidy. An older `settings.ini` is not read.
 
 ## loader.ini
 
