@@ -4,6 +4,7 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <dxgi1_2.h>
+#include <dxgi1_4.h>
 
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -85,6 +86,9 @@ using Present1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT,
                                               const DXGI_PRESENT_PARAMETERS*);
 using ResizeBuffersFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT, UINT,
                                                     DXGI_FORMAT, UINT);
+using ResizeBuffers1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, UINT, UINT, UINT,
+                                                     DXGI_FORMAT, UINT, const UINT*,
+                                                     IUnknown* const*);
 
 // --- State shared between the window, render and plugin threads ---------------
 
@@ -117,9 +121,11 @@ bool g_draw_failed = false;
 hooks::HookId g_present_hook = 0;
 hooks::HookId g_present1_hook = 0;
 hooks::HookId g_resize_hook = 0;
+hooks::HookId g_resize1_hook = 0;
 PresentFn g_present_original = nullptr;
 Present1Fn g_present1_original = nullptr;
 ResizeBuffersFn g_resize_original = nullptr;
+ResizeBuffers1Fn g_resize1_original = nullptr;
 
 bool is_running() noexcept {
     return g_state.load(std::memory_order_acquire) == static_cast<int>(State::Running);
@@ -584,6 +590,24 @@ HRESULT STDMETHODCALLTYPE resize_buffers_detour(IDXGISwapChain* swap_chain, UINT
     return result;
 }
 
+HRESULT STDMETHODCALLTYPE resize_buffers1_detour(IDXGISwapChain3* swap_chain, UINT buffer_count,
+                                                 UINT width, UINT height, DXGI_FORMAT format,
+                                                 UINT flags, const UINT* node_mask,
+                                                 IUnknown* const* present_queue) {
+    IDXGISwapChain* base = reinterpret_cast<IDXGISwapChain*>(swap_chain);
+    const bool ours = base == g_swapchain;
+    if (ours && g_render_target != nullptr) {
+        g_render_target->Release();
+        g_render_target = nullptr;
+    }
+    const HRESULT result = g_resize1_original(swap_chain, buffer_count, width, height, format,
+                                              flags, node_mask, present_queue);
+    if (ours && SUCCEEDED(result) && g_imgui_ready.load()) {
+        create_render_target(base);
+    }
+    return result;
+}
+
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == kTaskMessage) {
         drain_tasks();
@@ -808,6 +832,19 @@ void initialize(const Settings& settings) {
                       reinterpret_cast<void**>(&g_resize_original), &g_resize_hook,
                       "IDXGISwapChain::ResizeBuffers")) {
         log::warn("Overlay: resizing the game window may leave the menu blank");
+    }
+    IDXGISwapChain3* swap_chain3 = nullptr;
+    if (SUCCEEDED(surface.swap_chain->QueryInterface(
+            __uuidof(IDXGISwapChain3), reinterpret_cast<void**>(&swap_chain3))) &&
+        swap_chain3 != nullptr) {
+        void** vtable3 = *reinterpret_cast<void***>(swap_chain3);
+        void* resize1_target = vtable3[39];
+        swap_chain3->Release();
+        if (!install_hook(resize1_target, reinterpret_cast<void*>(&resize_buffers1_detour),
+                          reinterpret_cast<void**>(&g_resize1_original), &g_resize1_hook,
+                          "IDXGISwapChain3::ResizeBuffers1")) {
+            log::warn("Overlay: resizing a flip-model swap chain may leave the menu blank");
+        }
     }
 
     g_state.store(static_cast<int>(State::Running));
