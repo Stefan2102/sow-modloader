@@ -190,6 +190,10 @@ void report_fault(hooks::Owner owner, const FaultInfo& fault, const char* what) 
         log::error("Overlay: {} of plugin owner {} crashed with exception 0x{:08X}", what, owner,
                    static_cast<unsigned long>(fault.code));
     }
+    // Stop drawing or running this plugin's callbacks immediately, so a
+    // faulted panel cannot fault again on the next frame. Hook removal is the
+    // handler's job; it may defer it to the game thread.
+    remove_owner(owner);
     FaultHandler handler;
     {
         std::lock_guard lock(g_mutex);
@@ -197,8 +201,6 @@ void report_fault(hooks::Owner owner, const FaultInfo& fault, const char* what) 
     }
     if (handler) {
         handler(owner, fault.code);
-    } else {
-        remove_owner(owner);
     }
 }
 

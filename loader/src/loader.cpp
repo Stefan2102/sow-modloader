@@ -7,7 +7,9 @@
 #include <format>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "code_check.h"
@@ -178,6 +180,17 @@ void check_code_at_shutdown() {
 
 // --- Phase transitions -----------------------------------------------------
 
+// Hook removal is deferred to the game thread: a panel fault happens on the
+// render thread, and MinHook must not remove a hook that the game thread may
+// be executing.
+void deferred_fail_owner(const SmlHost* /*host*/, void* user) {
+    std::unique_ptr<std::pair<hooks::Owner, unsigned long>> payload(
+        static_cast<std::pair<hooks::Owner, unsigned long>*>(user));
+    if (g_plugins) {
+        g_plugins->fail_owner(payload->first, payload->second);
+    }
+}
+
 // Run by ReadyGate exactly once: on the game's thread when its window
 // appears after startup, or on the startup thread when the window came first.
 void dispatch_game_ready() {
@@ -188,6 +201,15 @@ void dispatch_game_ready() {
             check_code_at_ready();
         }
         overlay::set_fault_handler([](hooks::Owner owner, unsigned long exception_code) {
+            auto payload = std::unique_ptr<std::pair<hooks::Owner, unsigned long>>(
+                new (std::nothrow) std::pair<hooks::Owner, unsigned long>(owner,
+                                                                         exception_code));
+            if (payload && g_plugins &&
+                overlay::queue_task(hooks::kLoaderOwner, nullptr, &deferred_fail_owner,
+                                    payload.get()) == SML_OK) {
+                payload.release();
+                return;
+            }
             if (g_plugins) {
                 g_plugins->fail_owner(owner, exception_code);
             }
