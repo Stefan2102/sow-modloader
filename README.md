@@ -32,7 +32,9 @@ per-plugin settings. No game files are modified.
   and closes the whole menu. While it is closed the game is untouched: the
   loader only forwards its frame.
 - While the version is 0.x the loader also checks, and logs, whether the
-  game's code changed after the game-ready event (`VerifyCodeStability`).
+  game's code changed after the game-ready event (`VerifyCodeStability`). A
+  plugin that patches game code makes the shutdown check report a change; the
+  check cannot tell that apart from the game finishing its own unpacking.
 
 ## Building
 
