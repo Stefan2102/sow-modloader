@@ -86,7 +86,7 @@ x64/
     ├── loader.old.log          log of the previous run
     ├── skip_intro/
     │   ├── skip_intro.dll      a plugin: folder name = DLL name
-    │   └── settings.ini        its settings, written through the API
+    │   └── skip_intro.ini      its settings, written through the API
     └── BiggerPlugin/
         ├── BiggerPlugin.dll
         └── helper.dll          its dependencies, found automatically
@@ -94,8 +94,11 @@ x64/
 
 Every plugin's folder is also its data folder (`mods/<PluginName>/`), so a
 plugin and everything it writes stay together, and removing a plugin means
-deleting one folder. A plugin placed directly in `mods/` as a single DLL still
-loads and gets the same data folder, but the folder layout keeps things tidy.
+deleting one folder. Its settings file is named after the plugin:
+`mods/<PluginName>/<PluginName>.ini`. A plugin placed directly in `mods/` as a
+single DLL still loads and gets the same data folder, but the folder layout
+keeps things tidy. An older `settings.ini` is migrated to the new name on
+first access.
 
 ## loader.ini
 
@@ -181,8 +184,8 @@ Rules of thumb:
 - Keep `SmlPluginInfo` and its strings in static storage.
 
 A complete example is in [`examples/hello_plugin`](examples/hello_plugin). It
-adds a suffix to the window title, set in its `settings.ini`, and logs message
-boxes.
+adds a suffix to the window title, set in its `hello_plugin.ini`, and logs
+message boxes.
 
 ### Overlay panels
 

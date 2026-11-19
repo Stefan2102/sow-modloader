@@ -70,11 +70,28 @@ bool resolve_module(const char* name, ModuleInfo& out) {
     return query_module(module, out);
 }
 
-// Loads settings.ini on first use. Caller holds services.config_mutex.
+// The plugin's settings file, named after the plugin itself.
+std::filesystem::path settings_path(const PluginServices& services) {
+    return services.data_dir / (to_wide(services.name) + L".ini");
+}
+
+// Loads <PluginName>.ini on first use. Caller holds services.config_mutex.
+// A settings.ini from an earlier loader version is migrated once.
 Ini& config_of(PluginServices& services) {
     if (!services.config) {
         services.config.emplace();
-        services.config->load(services.data_dir / L"settings.ini");
+        const std::filesystem::path path = settings_path(services);
+        if (!services.config->load(path)) {
+            const std::filesystem::path legacy = services.data_dir / L"settings.ini";
+            if (services.config->load(legacy)) {
+                if (services.config->save(path)) {
+                    std::error_code ec;
+                    std::filesystem::remove(legacy, ec);
+                    log::info("Migrated {} to {}", to_utf8(legacy.native()),
+                              to_utf8(path.native()));
+                }
+            }
+        }
     }
     return *services.config;
 }
@@ -239,7 +256,7 @@ SmlStatus host_config_set(const SmlHost* host, const char* section, const char* 
     std::lock_guard lock(services.config_mutex);
     Ini& config = config_of(services);
     config.set(section, key, value);
-    return config.save(services.data_dir / L"settings.ini") ? SML_OK : SML_FAILED;
+    return config.save(settings_path(services)) ? SML_OK : SML_FAILED;
 }
 
 SmlStatus host_ui_register_panel(const SmlHost* host, const char* title,

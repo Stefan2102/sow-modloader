@@ -1,7 +1,7 @@
 // Example plugin showing the main parts of the plugin API:
 //  - plugin information and API version
 //  - logging
-//  - per-plugin settings (mods/hello_plugin/settings.ini)
+//  - per-plugin settings (mods/hello_plugin/hello_plugin.ini)
 //  - hooking a system function during load
 //  - waiting for SML_EVENT_GAME_READY before touching the game
 //
@@ -60,7 +60,7 @@ int WINAPI message_box_w_detour(HWND owner, LPCWSTR text, LPCWSTR caption, UINT 
     return g_message_box_w(owner, text, caption, type);
 }
 
-// Reads a setting, writing the default to settings.ini the first time so
+// Reads a setting, writing the default to hello_plugin.ini the first time so
 // users can find and edit it.
 std::string setting(const char* key, const char* fallback) {
     char buffer[256];

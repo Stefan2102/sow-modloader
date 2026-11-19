@@ -67,6 +67,11 @@ int wmain(int argc, wchar_t** argv) {
     }
     std::ofstream(mods / L"readme.txt") << "not a plugin\n";
 
+    // An old settings.ini must migrate to <PluginName>.ini on first access.
+    const fs::path legacy_settings = mods / L"valid_plugin" / L"settings.ini";
+    fs::create_directories(legacy_settings.parent_path());
+    std::ofstream(legacy_settings) << "[Settings]\nMigrated = yes\nAnswer = 0\n";
+
     sml::log::global().open(root / L"test.log");
     sml::log::global().set_min_level(sml::log::Level::Trace);
     SML_CHECK(sml::hooks::initialize() == sml::hooks::Status::Ok);
@@ -114,10 +119,13 @@ int wmain(int argc, wchar_t** argv) {
         SML_CHECK(settings.get("Plugins", "valid_plugin") == "true");
         SML_CHECK(settings.get("Plugins", "disabled_plugin") == "false");
 
-        // The valid plugin wrote its settings into its own data directory.
+        // The valid plugin wrote its settings into its own data directory,
+        // under the plugin's name, and kept the migrated key.
         sml::Ini plugin_settings;
-        SML_CHECK(plugin_settings.load(mods / L"valid_plugin" / L"settings.ini"));
+        SML_CHECK(plugin_settings.load(mods / L"valid_plugin" / L"valid_plugin.ini"));
+        SML_CHECK(plugin_settings.get("Settings", "Migrated") == "yes");
         SML_CHECK(plugin_settings.get("Settings", "Answer") == "42");
+        SML_CHECK(!fs::exists(legacy_settings));
 
         const sml::Plugin* valid = find(manager, "valid_plugin");
         SML_CHECK(sml::hooks::count(valid->services.owner) == 1);
