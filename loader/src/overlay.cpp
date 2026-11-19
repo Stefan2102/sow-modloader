@@ -13,7 +13,9 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <filesystem>
 #include <format>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -98,6 +100,8 @@ std::vector<Task> g_tasks;
 std::vector<InputMessage> g_input;
 FaultHandler g_fault_handler;
 int g_next_slot = 0;
+std::string g_selected_panel_id;
+const ImVec4 g_accent(0.84f, 0.69f, 0.28f, 1.00f);
 
 std::atomic<int> g_state{static_cast<int>(State::NotStarted)};
 std::atomic<bool> g_visible{false};
@@ -377,25 +381,95 @@ void draw_panels() {
         std::lock_guard lock(g_mutex);
         panels = g_panels;
     }
+    panels.erase(std::remove_if(panels.begin(), panels.end(),
+                                [](const PanelPtr& panel) {
+                                    return panel == nullptr || panel->draw == nullptr;
+                                }),
+                 panels.end());
+
+    PanelPtr selected;
+    for (const PanelPtr& panel : panels) {
+        if (panel->window_id == g_selected_panel_id) {
+            selected = panel;
+            break;
+        }
+    }
+    if (!selected && !panels.empty()) {
+        selected = panels.front();
+        g_selected_panel_id = selected->window_id;
+    }
+
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(1180.0f, 760.0f), ImGuiCond_FirstUseEver);
+    const float largest = std::numeric_limits<float>::max();
+    ImGui::SetNextWindowSizeConstraints(ImVec2(880.0f, 560.0f), ImVec2(largest, largest));
+    ImGui::SetNextWindowPos(
+        ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+               viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
+        ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+
+    if (!ImGui::Begin("Sow Modloader", nullptr, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::End();
+        return;
+    }
+
+    ImGui::TextColored(g_accent, "SOW MODLOADER");
+    ImGui::SameLine();
+    ImGui::TextDisabled("plugin overlay");
+    const char* hint = "Insert closes the menu";
+    const float hint_width = ImGui::CalcTextSize(hint).x;
+    const float hint_space = ImGui::GetContentRegionAvail().x - hint_width;
+    ImGui::SameLine(ImGui::GetCursorPosX() + std::max(0.0f, hint_space));
+    ImGui::TextDisabled("%s", hint);
+    ImGui::Separator();
+
+    const float footer_height = ImGui::GetTextLineHeightWithSpacing() + 4.0f;
+    const float body_height = std::max(0.0f, ImGui::GetContentRegionAvail().y - footer_height);
 
     std::vector<std::pair<hooks::Owner, FaultInfo>> faults;
-    for (const PanelPtr& panel : panels) {
-        if (!panel || panel->draw == nullptr) {
-            continue;
+
+    if (panels.size() > 1) {
+        ImGui::BeginChild("##nav", ImVec2(205.0f, body_height), true);
+        ImGui::TextDisabled("PANELS");
+        ImGui::Spacing();
+        for (std::size_t i = 0; i < panels.size(); ++i) {
+            const bool is_selected = panels[i] == selected;
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Selectable(panels[i]->title.c_str(), is_selected, ImGuiSelectableFlags_None,
+                                  ImVec2(0.0f, 28.0f))) {
+                selected = panels[i];
+                g_selected_panel_id = selected->window_id;
+            }
+            ImGui::PopID();
         }
-        ImGui::SetNextWindowPos(ImVec2(40.0f + 32.0f * panel->slot, 40.0f + 32.0f * panel->slot),
-                                ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(760.0f, 540.0f), ImGuiCond_FirstUseEver);
-        if (!ImGui::Begin(panel->window_id.c_str())) {
-            ImGui::End();
-            continue;
-        }
-        FaultInfo fault;
-        if (!guarded_panel(panel->draw, panel->host, panel->user, fault)) {
-            faults.push_back({panel->owner, fault});
-        }
-        ImGui::End();
+        ImGui::EndChild();
+        ImGui::SameLine();
     }
+
+    ImGui::BeginChild("##content", ImVec2(0.0f, body_height), false);
+    if (selected) {
+        FaultInfo fault;
+        if (!guarded_panel(selected->draw, selected->host, selected->user, fault)) {
+            faults.push_back({selected->owner, fault});
+        }
+    } else {
+        ImGui::TextDisabled("No plugin panels are registered.");
+    }
+    ImGui::EndChild();
+
+    ImGui::Separator();
+    if (selected && selected->host != nullptr) {
+        const SmlVersion& game = selected->host->game_version;
+        const SmlVersion& loader = selected->host->loader_version;
+        const std::string footer = std::format(
+            "Game {}.{}.{}.{}  \xE2\x80\xA2  Sow Modloader {}.{}.{}.{}", game.major, game.minor,
+            game.build, game.revision, loader.major, loader.minor, loader.build,
+            loader.revision);
+        ImGui::TextDisabled("%s", footer.c_str());
+    } else {
+        ImGui::TextDisabled("Sow Modloader");
+    }
+    ImGui::End();
 
     for (const auto& [owner, fault] : faults) {
         report_fault(owner, fault, "panel");
@@ -451,6 +525,101 @@ bool acquire_swapchain(IDXGISwapChain* swap_chain) {
     return create_render_target(swap_chain);
 }
 
+void setup_style(HWND window) {
+    ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::StyleColorsDark();
+
+    const ImVec4 accent(0.84f, 0.69f, 0.28f, 1.00f);
+
+    style.WindowPadding = ImVec2(14.0f, 12.0f);
+    style.FramePadding = ImVec2(9.0f, 5.0f);
+    style.CellPadding = ImVec2(7.0f, 5.0f);
+    style.ItemSpacing = ImVec2(9.0f, 7.0f);
+    style.ItemInnerSpacing = ImVec2(5.0f, 5.0f);
+    style.IndentSpacing = 18.0f;
+    style.ScrollbarSize = 13.0f;
+    style.GrabMinSize = 9.0f;
+    style.WindowBorderSize = 1.0f;
+    style.ChildBorderSize = 1.0f;
+    style.PopupBorderSize = 1.0f;
+    style.FrameBorderSize = 0.0f;
+    style.TabBorderSize = 0.0f;
+    style.TabBarBorderSize = 1.0f;
+    style.WindowRounding = 7.0f;
+    style.ChildRounding = 5.0f;
+    style.FrameRounding = 4.0f;
+    style.PopupRounding = 5.0f;
+    style.ScrollbarRounding = 4.0f;
+    style.GrabRounding = 4.0f;
+    style.TabRounding = 4.0f;
+    style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+    style.WindowMenuButtonPosition = ImGuiDir_None;
+    style.SelectableTextAlign = ImVec2(0.0f, 0.5f);
+
+    ImVec4* c = style.Colors;
+    c[ImGuiCol_Text] = ImVec4(0.84f, 0.87f, 0.91f, 1.00f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.48f, 0.53f, 0.60f, 1.00f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.055f, 0.067f, 0.086f, 0.99f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.075f, 0.090f, 0.112f, 1.00f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.070f, 0.085f, 0.105f, 0.99f);
+    c[ImGuiCol_Border] = ImVec4(0.16f, 0.19f, 0.23f, 1.00f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.10f, 0.12f, 0.15f, 1.00f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.15f, 0.18f, 0.22f, 1.00f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.20f, 0.24f, 0.29f, 1.00f);
+    c[ImGuiCol_TitleBg] = ImVec4(0.04f, 0.05f, 0.07f, 1.00f);
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.07f, 0.09f, 0.12f, 1.00f);
+    c[ImGuiCol_MenuBarBg] = ImVec4(0.06f, 0.075f, 0.095f, 1.00f);
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0.05f, 0.06f, 0.08f, 1.00f);
+    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.23f, 0.27f, 0.32f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.30f, 0.35f, 0.41f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.36f, 0.42f, 0.49f, 1.00f);
+    c[ImGuiCol_CheckMark] = accent;
+    c[ImGuiCol_SliderGrab] = accent;
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.95f, 0.80f, 0.38f, 1.00f);
+    c[ImGuiCol_Button] = ImVec4(0.12f, 0.145f, 0.18f, 1.00f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.18f, 0.22f, 0.27f, 1.00f);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.24f, 0.29f, 0.35f, 1.00f);
+    c[ImGuiCol_Header] = ImVec4(accent.x, accent.y, accent.z, 0.16f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(accent.x, accent.y, accent.z, 0.26f);
+    c[ImGuiCol_HeaderActive] = ImVec4(accent.x, accent.y, accent.z, 0.36f);
+    c[ImGuiCol_Separator] = ImVec4(0.16f, 0.19f, 0.23f, 1.00f);
+    c[ImGuiCol_SeparatorHovered] = ImVec4(accent.x, accent.y, accent.z, 0.40f);
+    c[ImGuiCol_SeparatorActive] = ImVec4(accent.x, accent.y, accent.z, 0.60f);
+    c[ImGuiCol_ResizeGrip] = ImVec4(accent.x, accent.y, accent.z, 0.10f);
+    c[ImGuiCol_ResizeGripHovered] = ImVec4(accent.x, accent.y, accent.z, 0.35f);
+    c[ImGuiCol_ResizeGripActive] = ImVec4(accent.x, accent.y, accent.z, 0.60f);
+    c[ImGuiCol_Tab] = ImVec4(0.09f, 0.11f, 0.14f, 1.00f);
+    c[ImGuiCol_TabHovered] = ImVec4(accent.x, accent.y, accent.z, 0.30f);
+    c[ImGuiCol_TabSelected] = ImVec4(0.16f, 0.14f, 0.08f, 1.00f);
+    c[ImGuiCol_TabSelectedOverline] = accent;
+    c[ImGuiCol_TabDimmed] = c[ImGuiCol_Tab];
+    c[ImGuiCol_TabDimmedSelected] = c[ImGuiCol_TabSelected];
+    c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(accent.x, accent.y, accent.z, 0.50f);
+    c[ImGuiCol_TableHeaderBg] = ImVec4(0.09f, 0.11f, 0.14f, 1.00f);
+    c[ImGuiCol_TableBorderStrong] = ImVec4(0.18f, 0.21f, 0.25f, 1.00f);
+    c[ImGuiCol_TableBorderLight] = ImVec4(0.13f, 0.16f, 0.19f, 1.00f);
+    c[ImGuiCol_TableRowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    c[ImGuiCol_TableRowBgAlt] = ImVec4(1.0f, 1.0f, 1.0f, 0.025f);
+    c[ImGuiCol_TextSelectedBg] = ImVec4(accent.x, accent.y, accent.z, 0.25f);
+    c[ImGuiCol_NavCursor] = accent;
+    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
+
+    float scale = ImGui_ImplWin32_GetDpiScaleForHwnd(window);
+    if (!(scale > 0.0f)) {
+        scale = 1.0f;
+    }
+    wchar_t windows_dir[MAX_PATH] = {};
+    if (GetWindowsDirectoryW(windows_dir, MAX_PATH) > 0) {
+        const std::filesystem::path font =
+            std::filesystem::path(windows_dir) / L"Fonts" / L"segoeui.ttf";
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(font, ec)) {
+            const std::string path = to_utf8(font.native());
+            ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), 16.0f * scale);
+        }
+    }
+}
+
 bool initialize_imgui(IDXGISwapChain* swap_chain) {
     log::info("Overlay: first frame on thread {}", GetCurrentThreadId());
     DXGI_SWAP_CHAIN_DESC description{};
@@ -463,6 +632,7 @@ bool initialize_imgui(IDXGISwapChain* swap_chain) {
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
+    setup_style(description.OutputWindow);
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr; // keep the game folder clean
     io.LogFilename = nullptr;

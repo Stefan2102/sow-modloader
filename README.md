@@ -29,8 +29,11 @@ per-plugin settings. No game files are modified.
   Plugins that are rejected, or that decline to load, are unloaded again.
 - The loader can draw an **in-game menu** with Dear ImGui over the game's
   Direct3D 11 output. Plugins add panels to it; `Insert` (configurable) opens
-  and closes the whole menu. While it is closed the game is untouched: the
-  loader only forwards its frame.
+  and closes the whole menu. The menu is one shell window: a panel list, the
+  selected panel's content, and a footer with the game and loader versions.
+  It opens at 1180x760, can be resized and moved, and writes no settings file,
+  so every launch starts from the same size and centered. While it is closed
+  the game is untouched: the loader only forwards its frame.
 - While the version is 0.x the loader also checks, and logs, whether the
   game's code changed after the game-ready event (`VerifyCodeStability`). A
   plugin that patches game code makes the shutdown check report a change; the
@@ -188,11 +191,12 @@ message boxes.
 
 ### Overlay panels
 
-A plugin can add a window to the loader's in-game menu. The panel callback
-runs on the game's render thread, between the game's frame and the present
-call, so it must only draw. Change game state through
-`run_on_game_thread`, which runs the function on the game's window thread
-(the thread gameplay code uses).
+A plugin can add a panel to the loader's in-game menu. Panels are listed by
+title on the left of the shell window; the selected panel draws in the
+content area. The panel callback runs on the game's render thread, between
+the game's frame and the present call, so it must only draw. Change game
+state through `run_on_game_thread`, which runs the function on the game's
+window thread (the thread gameplay code uses).
 
 Panels use the Dear ImGui version vendored in `thirdparty/imgui`; compile
 those core sources into the plugin and check the version at build time. The
@@ -229,11 +233,14 @@ SML_EXPORT bool sml_plugin_load(const SmlHost* host) {
 }
 ```
 
-The loader owns the window: do not call `ImGui::Begin`/`End` in the panel.
-A plugin built against another ImGui version is refused and the reason is
-logged. A panel that crashes or throws disables its plugin, like any other
-entry point. [`examples/overlay_panel`](examples/overlay_panel) is a complete
-minimal panel.
+The loader owns the window: do not call `ImGui::Begin`/`End` in the panel, do
+not set its position or size, and do not assume the full screen. The panel
+draws into the shell's content region, which already has padding and scrolls
+when the content is taller than the window. A plugin built against another
+ImGui version is refused and the reason is logged. A panel that crashes or
+throws disables its plugin, like any other entry point.
+[`examples/overlay_panel`](examples/overlay_panel) is a complete minimal
+panel.
 
 To build a plugin outside this repository, any compiler that produces a
 Windows x64 DLL works. Add `include/` to the include path and, for a panel,
