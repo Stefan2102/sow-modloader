@@ -19,6 +19,8 @@ add_library(sml_core STATIC
     src/log.h
     src/module.cpp
     src/module.h
+    src/overlay.cpp
+    src/overlay.h
     src/paths.cpp
     src/paths.h
     src/pattern.cpp
@@ -30,7 +32,8 @@ add_library(sml_core STATIC
     src/text.cpp
     src/text.h)
 target_include_directories(sml_core PUBLIC src)
-target_link_libraries(sml_core PUBLIC sml_api sml_warnings PRIVATE minhook)
+target_link_libraries(sml_core PUBLIC sml_api sml_warnings PRIVATE minhook imgui)
+target_link_libraries(sml_core PRIVATE d3d11 dxgi)
 target_compile_definitions(sml_core PRIVATE
     SML_LOADER_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
     SML_LOADER_VERSION_MINOR=${PROJECT_VERSION_MINOR}

@@ -8,6 +8,7 @@
 
 #include "hooks.h"
 #include "log.h"
+#include "overlay.h"
 #include "text.h"
 
 namespace sml {
@@ -295,8 +296,20 @@ void PluginManager::fail(Plugin& plugin, std::string reason) {
     plugin.state = PluginState::Failed;
     plugin.reason = std::move(reason);
     log::error("Disabled '{}': {}", plugin.name, plugin.reason);
+    overlay::remove_owner(plugin.services.owner);
     remove_hooks(plugin);
     log::global().flush();
+}
+
+bool PluginManager::fail_owner(hooks::Owner owner, unsigned long exception_code) {
+    for (auto& plugin : plugins_) {
+        if (plugin->services.owner == owner && plugin->state == PluginState::Loaded) {
+            fail(*plugin, std::format("overlay callback crashed with exception 0x{:08X}",
+                                      exception_code));
+            return true;
+        }
+    }
+    return false;
 }
 
 bool PluginManager::remove_hooks(Plugin& plugin) {
@@ -314,6 +327,7 @@ bool PluginManager::remove_hooks(Plugin& plugin) {
 }
 
 void PluginManager::unload(Plugin& plugin) {
+    overlay::remove_owner(plugin.services.owner);
     if (plugin.module == nullptr) {
         return;
     }

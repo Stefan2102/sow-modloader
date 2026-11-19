@@ -27,6 +27,10 @@ per-plugin settings. No game files are modified.
 - A plugin that crashes in one of its entry points is disabled, its hooks are
   removed and the game keeps running. The reason is written to the log.
   Plugins that are rejected, or that decline to load, are unloaded again.
+- The loader can draw an **in-game menu** with Dear ImGui over the game's
+  Direct3D 11 output. Plugins add panels to it; `Insert` (configurable) opens
+  and closes the whole menu. While it is closed the game is untouched: the
+  loader only forwards its frame.
 - While the version is 0.x the loader also checks, and logs, whether the
   game's code changed after the game-ready event (`VerifyCodeStability`).
 
@@ -103,6 +107,13 @@ ShutdownTimeoutMs = 2000
 ; whether it changed (costs a fraction of a second at each point)
 VerifyCodeStability = true
 
+[Overlay]
+; draw the in-game menu at all; plugins can still load with it turned off
+Enabled = true
+; Insert, Delete, Home, End, PgUp, PgDn, Space, F1..F24, A..Z, 0..9,
+; or a hexadecimal virtual-key code such as 0x2D
+ToggleKey = Insert
+
 [Plugins]
 ; true/false per plugin; new plugins are added here as enabled
 SimplePlugin = true
@@ -171,9 +182,58 @@ A complete example is in [`examples/hello_plugin`](examples/hello_plugin). It
 adds a suffix to the window title, set in its `settings.ini`, and logs message
 boxes.
 
+### Overlay panels
+
+A plugin can add a window to the loader's in-game menu. The panel callback
+runs on the game's render thread, between the game's frame and the present
+call, so it must only draw. Change game state through
+`run_on_game_thread`, which runs the function on the game's window thread
+(the thread gameplay code uses).
+
+Panels use the Dear ImGui version vendored in `thirdparty/imgui`; compile
+those core sources into the plugin and check the version at build time. The
+first draw call takes the loader's context and allocators:
+
+```cpp
+#include <sml/plugin_api.h>
+#include <imgui.h>
+
+static_assert(SML_IMGUI_VERSION == IMGUI_VERSION_NUM, "wrong Dear ImGui version");
+
+static const SmlHost* g_host;
+static bool g_imgui_ready;
+
+static void draw(const SmlHost*, void*) {
+    if (!g_imgui_ready) {
+        void* context = nullptr;
+        SmlUiAllocFn alloc = nullptr;
+        SmlUiFreeFn free_fn = nullptr;
+        void* user = nullptr;
+        if (g_host->ui_imgui_context(g_host, &context, &alloc, &free_fn, &user) != SML_OK) {
+            return;
+        }
+        ImGui::SetCurrentContext(static_cast<ImGuiContext*>(context));
+        ImGui::SetAllocatorFunctions(alloc, free_fn, user);
+        g_imgui_ready = true;
+    }
+    ImGui::TextUnformatted("Hello");
+}
+
+SML_EXPORT bool sml_plugin_load(const SmlHost* host) {
+    g_host = host;
+    return host->ui_register_panel(host, "My panel", SML_IMGUI_VERSION, &draw, nullptr) == SML_OK;
+}
+```
+
+The loader owns the window: do not call `ImGui::Begin`/`End` in the panel.
+A plugin built against another ImGui version is refused and the reason is
+logged. A panel that crashes or throws disables its plugin, like any other
+entry point. [`examples/overlay_panel`](examples/overlay_panel) is a complete
+minimal panel.
+
 To build a plugin outside this repository, any compiler that produces a
-Windows x64 DLL works. Add `include/` to the include path; nothing needs to be
-linked.
+Windows x64 DLL works. Add `include/` to the include path and, for a panel,
+the vendored ImGui core sources. Nothing needs to be linked.
 
 ## Repository layout
 
@@ -195,4 +255,5 @@ must stay open source. Plugins that interact with the loader only through
 `include/sml/plugin_api.h` may use any license, including closed source.
 
 MinHook, vendored in `thirdparty/minhook`, is BSD 2-Clause licensed, see
-`thirdparty/minhook/LICENSE.txt`.
+`thirdparty/minhook/LICENSE.txt`. Dear ImGui, vendored in
+`thirdparty/imgui`, is MIT licensed, see `thirdparty/imgui/LICENSE.txt`.

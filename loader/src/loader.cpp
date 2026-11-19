@@ -15,6 +15,7 @@
 #include "hooks.h"
 #include "host_api.h"
 #include "log.h"
+#include "overlay.h"
 #include "paths.h"
 #include "plugin_manager.h"
 #include "ready_gate.h"
@@ -25,6 +26,7 @@ namespace sml::loader {
 namespace {
 
 constexpr std::string_view kGeneral = "General";
+constexpr std::string_view kOverlay = "Overlay";
 
 using CreateWindowExWFn = HWND(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND,
                                         HMENU, HINSTANCE, LPVOID);
@@ -39,6 +41,8 @@ ExitProcessFn g_exit_process = nullptr;
 // Written only by the startup thread; read by others only once the gate
 // reports startup as finished.
 std::unique_ptr<PluginManager> g_plugins;
+
+overlay::Settings g_overlay_settings;
 
 void dispatch_game_ready();
 ReadyGate g_gate{&dispatch_game_ready};
@@ -96,6 +100,14 @@ void apply_defaults(Ini& settings, bool& changed) {
     }
     if (!settings.get(kGeneral, "VerifyCodeStability")) {
         settings.set(kGeneral, "VerifyCodeStability", "true");
+        changed = true;
+    }
+    if (!settings.get(kOverlay, "Enabled")) {
+        settings.set(kOverlay, "Enabled", "true");
+        changed = true;
+    }
+    if (!settings.get(kOverlay, "ToggleKey")) {
+        settings.set(kOverlay, "ToggleKey", "Insert");
         changed = true;
     }
     if (!settings.has_section("Plugins")) {
@@ -175,6 +187,14 @@ void dispatch_game_ready() {
         if (g_verify_code) {
             check_code_at_ready();
         }
+        overlay::set_fault_handler([](hooks::Owner owner, unsigned long exception_code) {
+            if (g_plugins) {
+                g_plugins->fail_owner(owner, exception_code);
+            }
+        });
+        // Install the frame hooks before plugins get their game-ready event:
+        // the game creates its swap chain after the main window exists.
+        overlay::initialize(g_overlay_settings);
         if (g_plugins) {
             g_plugins->dispatch(SML_EVENT_GAME_READY);
         }
@@ -316,6 +336,16 @@ void run_startup() {
     }
     if (!level_valid) {
         log::warn("Unknown LogLevel '{}', using info", level_text);
+    }
+
+    g_overlay_settings.enabled = settings.get_bool(kOverlay, "Enabled", true);
+    const std::string toggle_key = settings.get_string(kOverlay, "ToggleKey", "Insert");
+    unsigned int parsed_key = VK_INSERT;
+    if (overlay::parse_key(toggle_key, parsed_key)) {
+        g_overlay_settings.toggle_key = parsed_key;
+    } else {
+        g_overlay_settings.toggle_key = VK_INSERT;
+        log::warn("Unknown ToggleKey '{}', using Insert", toggle_key);
     }
 
     g_verify_code = settings.get_bool(kGeneral, "VerifyCodeStability", true);

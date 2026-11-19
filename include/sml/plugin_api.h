@@ -33,6 +33,28 @@
  *      loader.ini, 2000 ms by default). If a plugin has not returned by
  *      then, the game exits anyway and later plugins are not notified.
  *
+ * Overlay panels (API 2):
+ *   The loader draws an in-game menu over the game's Direct3D 11 output. A
+ *   plugin adds a window to it with ui_register_panel; it is drawn on the
+ *   game's render thread, after the game has drawn its frame and before the
+ *   frame is presented. The panel callback only draws: game state must not be
+ *   changed from it, because the game's own logic runs on another thread.
+ *   Queue such work with run_on_game_thread, which runs it on the thread that
+ *   owns the game window (the thread Nemesis and faction code runs on).
+ *
+ *   A panel is compiled against the exact Dear ImGui version the loader
+ *   vendors (SML_IMGUI_VERSION; see thirdparty/README.md in sow-modloader):
+ *   include the same ImGui sources in the plugin, check
+ *   SML_IMGUI_VERSION == IMGUI_VERSION_NUM, and call ui_imgui_context once
+ *   before using any ImGui function:
+ *
+ *     ImGui::SetCurrentContext(static_cast<ImGuiContext*>(context));
+ *     ImGui::SetAllocatorFunctions(alloc, free_fn, user);
+ *
+ *   Never create a second ImGui context. A plugin built against another
+ *   ImGui version is refused: ui_register_panel returns SML_UNSUPPORTED and
+ *   logs why.
+ *
  * Unloading:
  *   - A plugin rejected before sml_plugin_load runs (missing exports,
  *     sml_plugin_info returning NULL, unsupported API version) is unloaded.
@@ -72,7 +94,26 @@
 
 #define SML_EXPORT SML_EXTERN_C __declspec(dllexport)
 
-#define SML_API_VERSION 1u
+#define SML_API_VERSION 2u
+
+/* Dear ImGui version number the loader's overlay is built with
+ * (IMGUI_VERSION_NUM from imgui.h). Plugins that draw a panel must compile
+ * the same ImGui version and pass this value to ui_register_panel. */
+#define SML_IMGUI_VERSION 19300u
+
+/* Declared outside the extern "C" block so C++ plugins can hand their own
+ * functions to the loader without a cast. A C plugin is unaffected. */
+typedef struct SmlHost SmlHost;
+
+/* Overlay callbacks. A panel draw function runs on the game's render thread
+ * inside the loader's ImGui frame; it must only draw and return quickly. A
+ * task function runs on the game's window thread (see run_on_game_thread). */
+typedef void (*SmlUiPanelDrawFn)(const SmlHost* host, void* user);
+typedef void (*SmlUiTaskFn)(const SmlHost* host, void* user);
+
+/* Allocator signatures matching ImGuiMemAllocFunc / ImGuiMemFreeFunc. */
+typedef void* (*SmlUiAllocFn)(size_t size, void* user);
+typedef void (*SmlUiFreeFn)(void* pointer, void* user);
 
 #ifdef __cplusplus
 extern "C" {
@@ -125,8 +166,6 @@ typedef struct SmlModuleInfo {
     uintptr_t base;
     size_t size;
 } SmlModuleInfo;
-
-typedef struct SmlHost SmlHost;
 
 /*
  * Services the loader provides to a plugin. Each plugin receives its own
@@ -181,6 +220,34 @@ struct SmlHost {
                             char* buffer, size_t capacity, size_t* out_length);
     SmlStatus (*config_set)(const SmlHost* host, const char* section, const char* key,
                             const char* value);
+
+    /* Adds an overlay panel. `title` is the window title (UTF-8, copied) and
+     * must not be empty. `imgui_version` must equal SML_IMGUI_VERSION; a
+     * different version is refused with SML_UNSUPPORTED and logged, because
+     * the plugin's ImGui code would not match the loader's context layout.
+     * The panel is drawn after the game's frame is complete. SML_OK is
+     * returned even when the overlay is disabled in loader.ini; the panel is
+     * then simply never drawn. The loader keeps the panel until the process
+     * exits or the plugin is disabled. A panel that crashes or throws is
+     * disabled like any other plugin entry point. */
+    SmlStatus (*ui_register_panel)(const SmlHost* host, const char* title,
+                                   uint32_t imgui_version, SmlUiPanelDrawFn draw, void* user);
+
+    /* The loader's ImGui context and allocator functions. Call once from the
+     * panel callback (or later) and pass them to ImGui::SetCurrentContext and
+     * ImGui::SetAllocatorFunctions. SML_NOT_INITIALIZED before the overlay
+     * has drawn its first frame, SML_UNSUPPORTED when the overlay is
+     * disabled. */
+    SmlStatus (*ui_imgui_context)(const SmlHost* host, void** context, SmlUiAllocFn* alloc,
+                                  SmlUiFreeFn* free_fn, void** user);
+
+    /* Queues `fn` to run on the game's window thread, the thread the game
+     * handles input and runs gameplay code on. It is called before the next
+     * frame. SML_NOT_INITIALIZED before the game window is known,
+     * SML_UNSUPPORTED when the overlay is disabled. If `fn` crashes, the
+     * plugin is disabled. `user` is passed through unchanged; free it inside
+     * `fn` or on the SML_NOT_INITIALIZED/SML_UNSUPPORTED return. */
+    SmlStatus (*run_on_game_thread)(const SmlHost* host, SmlUiTaskFn fn, void* user);
 };
 
 /* True if the loader's SmlHost contains `field`. */

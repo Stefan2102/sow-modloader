@@ -9,6 +9,7 @@
 
 #include "log.h"
 #include "module.h"
+#include "overlay.h"
 #include "pattern.h"
 #include "text.h"
 
@@ -241,6 +242,32 @@ SmlStatus host_config_set(const SmlHost* host, const char* section, const char* 
     return config.save(services.data_dir / L"settings.ini") ? SML_OK : SML_FAILED;
 }
 
+SmlStatus host_ui_register_panel(const SmlHost* host, const char* title,
+                                 uint32_t imgui_version, SmlUiPanelDrawFn draw, void* user) {
+    if (host == nullptr) {
+        return SML_INVALID_ARGUMENT;
+    }
+    PluginServices& services = services_of(host);
+    return overlay::add_panel(services.owner, services.name, host, title, imgui_version, draw,
+                              user);
+}
+
+SmlStatus host_ui_imgui_context(const SmlHost* host, void** context, SmlUiAllocFn* alloc,
+                                SmlUiFreeFn* free_fn, void** user) {
+    if (host == nullptr) {
+        return SML_INVALID_ARGUMENT;
+    }
+    return overlay::imgui_context(context, alloc, free_fn, user);
+}
+
+SmlStatus host_run_on_game_thread(const SmlHost* host, SmlUiTaskFn fn, void* user) {
+    if (host == nullptr) {
+        return SML_INVALID_ARGUMENT;
+    }
+    PluginServices& services = services_of(host);
+    return overlay::queue_task(services.owner, host, fn, user);
+}
+
 } // namespace
 
 std::unique_ptr<PluginContext> make_plugin_context(PluginServices& services) {
@@ -287,6 +314,19 @@ std::unique_ptr<PluginContext> make_plugin_context(PluginServices& services) {
     host.config_set = [](const SmlHost* h, const char* section, const char* key,
                          const char* value) noexcept {
         return guarded([&] { return host_config_set(h, section, key, value); });
+    };
+    host.ui_register_panel = [](const SmlHost* h, const char* title, uint32_t imgui_version,
+                                SmlUiPanelDrawFn draw, void* user) noexcept {
+        return guarded([&] {
+            return host_ui_register_panel(h, title, imgui_version, draw, user);
+        });
+    };
+    host.ui_imgui_context = [](const SmlHost* h, void** context, SmlUiAllocFn* alloc,
+                               SmlUiFreeFn* free_fn, void** user) noexcept {
+        return guarded([&] { return host_ui_imgui_context(h, context, alloc, free_fn, user); });
+    };
+    host.run_on_game_thread = [](const SmlHost* h, SmlUiTaskFn fn, void* user) noexcept {
+        return guarded([&] { return host_run_on_game_thread(h, fn, user); });
     };
     context->services = &services;
     return context;

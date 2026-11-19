@@ -71,6 +71,10 @@ public:
     // another thread name a plugin that does not return.
     const Plugin* dispatching() const noexcept { return dispatching_.load(); }
 
+    // Disables the loaded plugin that owns `owner`, e.g. after one of its
+    // overlay panels or tasks crashed. Returns false if no such plugin runs.
+    bool fail_owner(hooks::Owner owner, unsigned long exception_code);
+
     const std::vector<std::unique_ptr<Plugin>>& plugins() const noexcept { return plugins_; }
     std::size_t loaded_count() const noexcept;
 
