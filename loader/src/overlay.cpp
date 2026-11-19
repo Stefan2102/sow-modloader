@@ -444,6 +444,7 @@ bool acquire_swapchain(IDXGISwapChain* swap_chain) {
 }
 
 bool initialize_imgui(IDXGISwapChain* swap_chain) {
+    log::info("Overlay: first frame on thread {}", GetCurrentThreadId());
     DXGI_SWAP_CHAIN_DESC description{};
     if (FAILED(swap_chain->GetDesc(&description)) || description.OutputWindow == nullptr) {
         return false;
