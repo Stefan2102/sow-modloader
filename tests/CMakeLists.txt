@@ -27,6 +27,7 @@ sml_add_test(pattern_test SOURCES pattern_test.cpp LIBS sml_core)
 sml_add_test(hooks_test SOURCES hooks_test.cpp LIBS sml_core minhook)
 sml_add_test(ready_gate_test SOURCES ready_gate_test.cpp LIBS sml_core)
 sml_add_test(code_check_test SOURCES code_check_test.cpp LIBS sml_core)
+sml_add_test(overlay_test SOURCES overlay_test.cpp LIBS sml_core)
 
 # Test plugins, all written to one directory the plugin manager test reads.
 set(test_plugin_dir "${CMAKE_BINARY_DIR}/test_plugins/$<CONFIG>")
